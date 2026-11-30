@@ -4,12 +4,23 @@ from pathlib import Path
 
 import geopandas as gpd
 import pytest
-from shapely.geometry import Point
+import shapely
+from shapely.geometry import (
+    LineString,
+    MultiLineString,
+    MultiPolygon,
+    Point,
+    Polygon,
+    box,
+)
 
 from vecraspy.vector import (
     Trajectory,
     build_trajectories,
     build_trajectory,
+    cut_polygon_by_line,
+    cut_polygons_by_line,
+    cut_wkb_by_line,
     group_by_id,
     read_points,
     write_trajectories,
@@ -197,3 +208,100 @@ def test_public_exports():
     assert hasattr(vecraspy, "Trajectory")
     assert hasattr(vecraspy, "build_trajectories")
     assert hasattr(vecraspy, "write_trajectories")
+
+
+# --- cutting polygons by lines ----------------------------------------------
+
+SQUARE = box(0, 0, 10, 10)
+VERTICAL = LineString([(5, -1), (5, 11)])
+
+
+def test_cut_polygon_by_line_two_pieces():
+    pieces = cut_polygon_by_line(SQUARE, VERTICAL)
+    assert len(pieces) == 2
+    assert all(p.geom_type == "Polygon" for p in pieces)
+    assert sum(p.area for p in pieces) == pytest.approx(SQUARE.area)
+    assert sorted(p.area for p in pieces) == pytest.approx([50, 50])
+
+
+def test_cut_polygon_by_line_zigzag_three_pieces():
+    zigzag = LineString([(3, -1), (3, 11), (7, 11), (7, -1)])
+    pieces = cut_polygon_by_line(SQUARE, zigzag)
+    assert len(pieces) == 3
+    assert sum(p.area for p in pieces) == pytest.approx(SQUARE.area)
+
+
+def test_cut_polygon_by_multilinestring():
+    lines = MultiLineString([[(3, -1), (3, 11)], [(-1, 5), (11, 5)]])
+    assert len(cut_polygon_by_line(SQUARE, lines)) == 4
+
+
+def test_cut_polygon_by_line_no_cut_returns_empty():
+    assert cut_polygon_by_line(SQUARE, LineString([(20, 0), (20, 10)])) == []
+    # a line ending inside the polygon does not cut it
+    assert cut_polygon_by_line(SQUARE, LineString([(5, -1), (5, 5)])) == []
+
+
+def test_cut_multipolygon_keeps_uncut_parts():
+    multi = MultiPolygon([SQUARE, box(20, 0, 30, 10)])
+    pieces = cut_polygon_by_line(multi, VERTICAL)
+    assert len(pieces) == 3
+    assert sum(p.area for p in pieces) == pytest.approx(multi.area)
+
+
+def test_cut_polygon_by_line_rejects_wrong_types():
+    with pytest.raises(ValueError, match="polygon"):
+        cut_polygon_by_line(VERTICAL, VERTICAL)
+    with pytest.raises(ValueError, match="line"):
+        cut_polygon_by_line(SQUARE, SQUARE)
+
+
+def test_cut_polygons_by_line_keeps_attributes():
+    gdf = gpd.GeoDataFrame(
+        {"name": ["a", "b"], "value": [1, 2]},
+        geometry=[SQUARE, box(20, 0, 30, 10)],
+        index=[7, 8],
+        crs="EPSG:25832",
+    )
+    lines = gpd.GeoDataFrame(geometry=[VERTICAL], crs="EPSG:25832")
+    pieces = cut_polygons_by_line(gdf, lines)
+    assert len(pieces) == 2
+    assert list(pieces["name"]) == ["a", "a"]
+    assert list(pieces["value"]) == [1, 1]
+    assert list(pieces["source_index"]) == [7, 7]
+    assert pieces.crs == gdf.crs
+
+
+def test_cut_polygons_by_line_accepts_geometry_and_handles_no_cut():
+    gdf = gpd.GeoDataFrame({"name": ["a"]}, geometry=[SQUARE], crs="EPSG:25832")
+    assert len(cut_polygons_by_line(gdf, VERTICAL)) == 2
+    empty = cut_polygons_by_line(gdf, LineString([(20, 0), (20, 10)]))
+    assert empty.empty
+    assert "source_index" in empty.columns
+
+
+def test_cut_polygons_by_line_reprojects_lines():
+    gdf = gpd.GeoDataFrame(
+        geometry=[box(500000, 5700000, 500100, 5700100)], crs="EPSG:25832"
+    )
+    line_utm = LineString([(500050, 5699990), (500050, 5700110)])
+    lines = gpd.GeoDataFrame(geometry=[line_utm], crs="EPSG:25832").to_crs(4326)
+    with pytest.warns(UserWarning, match="Reprojecting"):
+        pieces = cut_polygons_by_line(gdf, lines)
+    assert len(pieces) == 2
+
+
+def test_cut_wkb_by_line_round_trip_is_exact():
+    poly = Polygon([(0.123456789, 0), (10, 0.987654321), (10, 10), (0, 10)])
+    other = box(20, 0, 30, 10)
+    result = cut_wkb_by_line(
+        [shapely.to_wkb(poly, hex=True), shapely.to_wkb(other, hex=True)],
+        shapely.to_wkb(VERTICAL, hex=True),
+    )
+    assert len(result) == 2
+    assert result[1] == []
+    pieces = [shapely.from_wkb(h) for h in result[0]]
+    assert len(pieces) == 2
+    coords = {c for p in pieces for c in p.exterior.coords}
+    assert (0.123456789, 0) in coords
+    assert sum(p.area for p in pieces) == pytest.approx(poly.area)

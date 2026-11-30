@@ -91,6 +91,8 @@ batch_process(to_cog, "tiles/", "tiles_cog/", compress="zstd")
 | `enlarge_aoi` | Scale an AOI rectangle around its centre |
 | `get_bounds_as_gdf` | Bounding box of a `GeoDataFrame` as a single-row frame |
 | `filter_by_aoi` | Spatial filter by `intersects` or `within` |
+| `cut_polygon_by_line` / `cut_polygons_by_line` | Cut polygons into pieces along lines (pieces keep the source attributes) |
+| `cut_wkb_by_line` | Same cut on hex-WKB strings (JSON-friendly, used by the QGIS plugin) |
 | `get_aoi_center` | AOI centre as `(lat, lon)` in EPSG:4326 |
 | `get_stac_spatial_extent` | AOI as a STAC-ready bbox list |
 

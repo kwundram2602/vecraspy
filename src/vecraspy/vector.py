@@ -10,9 +10,11 @@ from typing import Any, Literal
 
 import geopandas as gpd
 import numpy as np
+import shapely
 from shapely import concave_hull
-from shapely.geometry import MultiPoint, box
+from shapely.geometry import MultiPoint, Polygon, box
 from shapely.geometry.base import BaseGeometry
+from shapely.ops import split
 
 from vecraspy.convert import aoi_to_bbox
 
@@ -212,6 +214,120 @@ def compute_aoi(
     if method == "concave":
         return concave_hull(retained, ratio=concave_ratio)
     return retained.convex_hull
+
+
+_POLYGON_TYPES = ("Polygon", "MultiPolygon")
+_LINE_TYPES = ("LineString", "MultiLineString", "LinearRing")
+
+
+def cut_polygon_by_line(polygon: BaseGeometry, line: BaseGeometry) -> list[Polygon]:
+    """Cut a polygon into pieces along a line.
+
+    A line only cuts where it crosses the polygon completely; a line that ends
+    inside the polygon leaves that part untouched. For a MultiPolygon each part
+    is cut on its own; if at least one part is cut, the untouched parts are
+    returned as pieces as well, so the pieces always cover the whole input.
+
+    Args:
+        polygon: Polygon or MultiPolygon to cut.
+        line: Cutting LineString or MultiLineString, in the polygon's CRS.
+
+    Returns:
+        The pieces as Polygons, or an empty list if the line does not cut the
+        polygon.
+
+    Raises:
+        ValueError: If polygon is not a (Multi)Polygon or line not a
+            (Multi)LineString.
+    """
+    if polygon.geom_type not in _POLYGON_TYPES:
+        raise ValueError(f"expected a polygon, got {polygon.geom_type}")
+    if line.geom_type not in _LINE_TYPES:
+        raise ValueError(f"expected a line, got {line.geom_type}")
+
+    parts = list(polygon.geoms) if polygon.geom_type == "MultiPolygon" else [polygon]
+    pieces: list[Polygon] = []
+    cut = False
+    for part in parts:
+        split_parts = list(split(part, line).geoms)
+        cut = cut or len(split_parts) > 1
+        pieces.extend(split_parts)
+    return pieces if cut else []
+
+
+def cut_polygons_by_line(
+    gdf: gpd.GeoDataFrame,
+    lines: gpd.GeoDataFrame | gpd.GeoSeries | BaseGeometry,
+) -> gpd.GeoDataFrame:
+    """Cut every polygon of a GeoDataFrame along one or more lines.
+
+    See :func:`cut_polygon_by_line` for how a single polygon is cut.
+
+    Args:
+        gdf: Polygon GeoDataFrame to cut.
+        lines: Cutting line(s). Several rows are unioned into one geometry and
+            reprojected to ``gdf.crs`` (with a warning) if their CRS differs. A
+            bare geometry is assumed to be in ``gdf.crs``.
+
+    Returns:
+        One row per piece, only for the polygons that were cut. Each row keeps
+        the attributes of its source polygon and gets a ``source_index`` column
+        with the source row's index label. Empty if nothing was cut.
+    """
+    if isinstance(lines, gpd.GeoDataFrame | gpd.GeoSeries):
+        if lines.crs != gdf.crs:
+            warnings.warn(
+                f"Line CRS ({lines.crs}) differs from GeoDataFrame CRS ({gdf.crs}). "
+                "Reprojecting lines to match.",
+                stacklevel=2,
+            )
+            lines = lines.to_crs(gdf.crs)
+        line = (
+            lines.geometry.union_all()
+            if isinstance(lines, gpd.GeoDataFrame)
+            else lines.union_all()
+        )
+    else:
+        line = lines
+
+    positions: list[int] = []
+    pieces: list[Polygon] = []
+    for pos, geom in enumerate(gdf.geometry):
+        if geom is None or geom.is_empty:
+            continue
+        for piece in cut_polygon_by_line(geom, line):
+            positions.append(pos)
+            pieces.append(piece)
+
+    result = gdf.iloc[positions].copy()
+    result["source_index"] = gdf.index[positions]
+    result = result.reset_index(drop=True)
+    result[gdf.geometry.name] = gpd.GeoSeries(pieces, crs=gdf.crs)
+    return result
+
+
+def cut_wkb_by_line(polygons: list[str], line: str) -> list[list[str]]:
+    """Cut polygons along a line, with geometries as hex WKB strings.
+
+    JSON-friendly variant of :func:`cut_polygon_by_line` (e.g. for the QGIS
+    plugin); WKB keeps the coordinates exact.
+
+    Args:
+        polygons: Polygons as hex-encoded WKB.
+        line: Cutting line as hex-encoded WKB, in the polygons' CRS.
+
+    Returns:
+        For each input polygon the hex WKB of its pieces; an empty list for
+        polygons the line does not cut.
+    """
+    cutter = shapely.from_wkb(line)
+    return [
+        [
+            shapely.to_wkb(p, hex=True)
+            for p in cut_polygon_by_line(shapely.from_wkb(h), cutter)
+        ]
+        for h in polygons
+    ]
 
 
 def _safe_stem(value: Any, fallback: str) -> str:
