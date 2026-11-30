@@ -12,8 +12,11 @@ from rasterio.transform import from_bounds
 matplotlib.use("Agg")  # non-interactive backend for tests
 
 import matplotlib.pyplot as plt
+import pytest
 from matplotlib.axes import Axes
 from matplotlib.figure import Figure
+
+from vecraspy.plot import plot_slope
 
 
 def _write_slope_tif(
@@ -42,11 +45,6 @@ def _write_slope_tif(
         nodata=nodata,
     ) as dst:
         dst.write(data, 1)
-
-
-import pytest
-
-from vecraspy.plot import plot_slope
 
 
 def test_plot_slope_invalid_units_raises(tmp_path):

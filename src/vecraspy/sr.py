@@ -217,11 +217,13 @@ def guided_upsample_dem(
     return out_path
 
 
+# fmt: off
 _NEIGHBOR_OFFSETS: list[tuple[int, int]] = [
     (-1, -1), (-1, 0), (-1, 1),
     (0, -1), (0, 1),
     (1, -1), (1, 0), (1, 1),
 ]
+# fmt: on
 
 
 def _shift(arr: np.ndarray, dy: int, dx: int) -> np.ndarray:

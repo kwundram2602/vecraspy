@@ -316,4 +316,3 @@ def get_stac_spatial_extent(aoi: gpd.GeoDataFrame) -> list[float]:
         ValueError: If aoi has no CRS defined.
     """
     return list(aoi_to_bbox(aoi, crs="EPSG:4326"))
-

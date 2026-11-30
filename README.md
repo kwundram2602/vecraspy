@@ -23,6 +23,7 @@ uv sync --all-extras
 ```
 src/vecraspy/
 ├── raster.py    GeoTIFF I/O, clipping, alignment, reprojection, sampling
+├── rasterfile.py  File-level tools: COG, data type, compression, overviews
 ├── vector.py    Point layers, trajectories, AOI construction and filtering
 ├── convert.py   AOI ↔ WKT / GeoJSON / bounding box
 ├── terrain.py   Slope, aspect, hillshade (whitebox-workflows backed)
@@ -50,6 +51,33 @@ tests/           pytest suite, one module per source module
 | `ndvi` | Normalised Difference Vegetation Index from red/NIR arrays |
 | `extract_raster_values_at_points` | Sample rasters at point locations |
 | `summarize_extracted_raster_values` | Per-band summary statistics of those samples |
+
+### Raster files (`vecraspy.rasterfile`)
+
+File-level operations that change how a raster is stored, not what it shows.
+Codecs are given by name (`deflate`, `lzw`, `zstd`, `lerc`, `lerc_deflate`,
+`lerc_zstd`, `jpeg`, `webp`, `none`); the TIFF predictor is picked from the
+data type.
+
+| Function | Purpose |
+| --- | --- |
+| `to_cog` | Any GDAL-readable raster → Cloud Optimized GeoTIFF (codec, tiles, overviews) |
+| `is_cog` | Check whether a file has a valid COG layout |
+| `convert_dtype` | Change the data type: `clip`, or linear `minmax` / `percentile` stretch with scale/offset written back |
+| `compress_raster` | Re-encode a GeoTIFF with another codec, keeping values, metadata and overviews |
+| `add_overviews` | Build internal overviews in place |
+| `raster_info` | Dtype, compression, tiling, overviews, scale/offset, size and COG status as a dict |
+| `batch_process` | Apply any of the above to a list or directory of TIFs |
+
+```python
+from vecraspy import batch_process, convert_dtype, to_cog
+
+# float32 DSM → uint16; scale/offset keep the heights readable in GDAL/QGIS
+convert_dtype("dsm.tif", "dsm_u16.tif", "uint16", scaling="minmax", cog=True)
+
+# a folder of tiles → COGs
+batch_process(to_cog, "tiles/", "tiles_cog/", compress="zstd")
+```
 
 ### Vector (`vecraspy.vector`)
 

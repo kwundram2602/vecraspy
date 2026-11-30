@@ -688,7 +688,8 @@ def same_nodata_mask(
         resolved_nodata = nodata if nodata is not None else src.nodata
         if resolved_nodata is None:
             raise ValueError(
-                "no nodata value available; set one on the target raster or pass nodata="
+                "no nodata value available; "
+                "set one on the target raster or pass nodata="
             )
         if (src.height, src.width) != ref_nodata_mask.shape:
             raise ValueError(
@@ -766,7 +767,8 @@ def summarize_extracted_raster_values(
                 break
         if converter is None:
             raise TypeError(
-                "points must be a GeoDataFrame or a WbW Vector with a GeoDataFrame converter"
+                "points must be a GeoDataFrame or a WbW Vector "
+                "with a GeoDataFrame converter"
             )
         gdf = converter()
 

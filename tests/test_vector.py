@@ -8,16 +8,16 @@ from shapely.geometry import Point
 
 from vecraspy.vector import (
     Trajectory,
-    read_points,
-    group_by_id,
-    build_trajectory,
     build_trajectories,
+    build_trajectory,
+    group_by_id,
+    read_points,
     write_trajectories,
 )
 
 
 def _write_gpkg(tmp_path: Path, rows: list[dict]) -> Path:
-    """Write a minimal point GeoPackage from a list of row dicts (must include 'geometry')."""
+    """Write a point GeoPackage from row dicts (each must include 'geometry')."""
     gdf = gpd.GeoDataFrame(rows, crs="EPSG:4326")
     path = tmp_path / "test.gpkg"
     gdf.to_file(path, driver="GPKG")
